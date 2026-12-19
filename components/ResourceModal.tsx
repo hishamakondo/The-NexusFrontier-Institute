@@ -43,7 +43,7 @@ export default function ResourceModal({
   const [url, setUrl] = useState("");
   const [sourceLabel, setSourceLabel] = useState("");
   const [authors, setAuthors] = useState("");
-  const [year, setYear] = useState<string>(String(new Date().getFullYear()));
+  const [year, setYear] = useState<string>("2026");
   const [tagsInput, setTagsInput] = useState("");
   const [notes, setNotes] = useState("");
   const [pinned, setPinned] = useState(false);

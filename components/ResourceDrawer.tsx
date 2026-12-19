@@ -2,14 +2,23 @@
 
 import {
   ArrowUpRight,
+  Check,
+  Copy,
+  Loader2,
   Pencil,
   Pin,
   PinOff,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { formatShortDate } from "@/lib/storage";
+import { useEffect, useState } from "react";
+import {
+  buildBibtexCitation,
+  buildPlainCitation,
+  formatShortDate,
+} from "@/lib/storage";
 import {
   STATUS_BY_KIND,
   type ResourceStatus,
@@ -24,6 +33,10 @@ interface ResourceDrawerProps {
   onTogglePin: (id: string) => void;
   onChangeStatus: (id: string, status: ResourceStatus) => void;
   onToggleMilestone: (resourceId: string, milestoneId: string) => void;
+  onApplyAbstract?: (
+    resourceId: string,
+    updates: { summary: string; tags: string[] }
+  ) => void;
 }
 
 const KIND_LABELS: Record<StemResource["kind"], string> = {
@@ -40,7 +53,81 @@ export default function ResourceDrawer({
   onTogglePin,
   onChangeStatus,
   onToggleMilestone,
+  onApplyAbstract,
 }: ResourceDrawerProps) {
+  const [copiedMode, setCopiedMode] = useState<"plain" | "bibtex" | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiDraft, setAiDraft] = useState<{
+    abstract: string;
+    keywords: string[];
+  } | null>(null);
+
+  const activeResourceId = resource?.id ?? "";
+  useEffect(() => {
+    setAiDraft(null);
+    setAiError(null);
+    setCopiedMode(null);
+  }, [activeResourceId]);
+
+  const handleSuggestAbstract = async (item: StemResource) => {
+    const sourceText = [item.notes.trim(), item.summary.trim()]
+      .filter(Boolean)
+      .join("\n\n");
+    if (sourceText.length < 20) {
+      setAiError("Add at least 20 characters of technical notes first.");
+      return;
+    }
+    setAiLoading(true);
+    setAiError(null);
+    setAiDraft(null);
+    try {
+      const res = await fetch("/api/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: item.title,
+          discipline: item.discipline,
+          notes: sourceText,
+          tone: "concise",
+        }),
+      });
+      const data = (await res.json()) as {
+        abstract?: string;
+        suggestedKeywords?: string[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setAiError(data.error || "Could not generate an abstract.");
+        return;
+      }
+      if (data.abstract) {
+        setAiDraft({
+          abstract: data.abstract,
+          keywords: Array.isArray(data.suggestedKeywords)
+            ? data.suggestedKeywords
+            : [],
+        });
+      }
+    } catch {
+      setAiError("Network error while contacting the summary service.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleCopy = async (mode: "plain" | "bibtex", item: StemResource) => {
+    const text =
+      mode === "bibtex" ? buildBibtexCitation(item) : buildPlainCitation(item);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMode(mode);
+      window.setTimeout(() => setCopiedMode(null), 1800);
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  };
+
   return (
     <AnimatePresence>
       {resource && (
@@ -218,10 +305,70 @@ export default function ResourceDrawer({
                 </div>
               )}
 
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Technical Notes
-                </p>
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Technical Notes
+                  </p>
+                  {onApplyAbstract && (
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() => handleSuggestAbstract(resource)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50 rounded-md transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+                    >
+                      {aiLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      {aiLoading ? "Analyzing…" : "Suggest Abstract"}
+                    </button>
+                  )}
+                </div>
+
+                {aiError && (
+                  <p className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-md px-3 py-2">
+                    {aiError}
+                  </p>
+                )}
+
+                {aiDraft && onApplyAbstract && (
+                  <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 rounded-md p-3.5 space-y-2.5">
+                    <p className="text-xs font-medium text-blue-800 dark:text-blue-300">
+                      Suggested Abstract
+                    </p>
+                    <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+                      {aiDraft.abstract}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mergedTags = Array.from(
+                            new Set([...resource.tags, ...aiDraft.keywords])
+                          );
+                          onApplyAbstract(resource.id, {
+                            summary: aiDraft.abstract,
+                            tags: mergedTags,
+                          });
+                          setAiDraft(null);
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors"
+                      >
+                        Apply as Summary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiDraft(null)}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-md transition-colors"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {resource.notes.trim() ? (
                   <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-md p-4">
                     {resource.notes}
@@ -232,6 +379,38 @@ export default function ResourceDrawer({
                     or citations.
                   </p>
                 )}
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Citation
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("plain", resource)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedMode === "plain" ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedMode === "plain" ? "Citation Copied" : "Copy Citation"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("bibtex", resource)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedMode === "bibtex" ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedMode === "bibtex" ? "BibTeX Copied" : "Copy BibTeX"}
+                  </button>
+                </div>
               </div>
 
               {resource.tags.length > 0 && (

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   Bookmark,
   Clock,
   Download,
@@ -8,6 +9,7 @@ import {
   FlaskConical,
   LayoutGrid,
   RotateCcw,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -39,6 +41,8 @@ const NAV_ITEMS: {
   icon: typeof LayoutGrid;
 }[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "summarizer", label: "Summary Studio", icon: Sparkles },
   { id: "bookmarks", label: "Bookmarks", icon: Bookmark },
   { id: "research", label: "Research Work", icon: FileText },
   { id: "innovations", label: "Innovations", icon: FlaskConical },
@@ -61,7 +65,7 @@ export default function Sidebar({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const countForView = (view: ActiveView) => {
-    if (view === "overview") return resources.length;
+    if (view === "overview" || view === "analytics") return resources.length;
     if (view === "bookmarks")
       return resources.filter((r) => r.kind === "bookmark").length;
     if (view === "research")
@@ -129,15 +133,17 @@ export default function Sidebar({
                   <Icon className="w-4 h-4 shrink-0" />
                   <span className="truncate">{item.label}</span>
                 </span>
-                <span
-                  className={`font-mono text-xs tabular-nums ${
-                    active
-                      ? "text-blue-700 dark:text-blue-300"
-                      : "text-slate-400 dark:text-slate-500"
-                  }`}
-                >
-                  {countForView(item.id)}
-                </span>
+                {item.id !== "summarizer" && (
+                  <span
+                    className={`font-mono text-xs tabular-nums ${
+                      active
+                        ? "text-blue-700 dark:text-blue-300"
+                        : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
+                    {countForView(item.id)}
+                  </span>
+                )}
               </button>
             );
           })}
